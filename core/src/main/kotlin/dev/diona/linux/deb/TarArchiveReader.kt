@@ -6,11 +6,12 @@ import java.io.InputStream
 object TarArchiveReader {
  private const val BLOCK=512
  private const val MAX_ENTRIES=20000
+ private const val MAX_EXPANDED_BYTES=64L*1024*1024
  fun readFile(input:InputStream,targetPath:String,maxFileBytes:Int=16*1024*1024):ByteArray {
-  val target=ArchivePathPolicy.validate(targetPath);var found:ByteArray?=null;var entries=0
+  val target=ArchivePathPolicy.validate(targetPath);var found:ByteArray?=null;var entries=0;var expanded=0L
   while(true){
    val header=ByteArray(BLOCK);val read=readBlock(input,header)
-   if(read==0)break
+   if(read==0)throw DebArchiveException("Missing tar end-of-archive marker")
    if(read!=BLOCK)throw DebArchiveException("Truncated tar header")
    if(header.all{it.toInt()==0})break
    if(++entries>MAX_ENTRIES)throw DebArchiveException("Too many tar entries")
@@ -18,21 +19,25 @@ object TarArchiveReader {
    val name=field(header,0,100);val prefix=field(header,345,155);val full=if(prefix.isEmpty())name else prefix+"/"+name
    val normalized=try{ArchivePathPolicy.validate(full)}catch(e:IllegalArgumentException){throw DebArchiveException("Unsafe tar path: "+full)}
    val size=parseOctal(header,124,12);if(size<0)throw DebArchiveException("Negative tar entry size")
+   val padding=(BLOCK-(size%BLOCK))%BLOCK
+   val blockCost=BLOCK.toLong()+size+padding
+   if(blockCost<0||blockCost>MAX_EXPANDED_BYTES-expanded)throw DebArchiveException("Tar archive exceeds expanded-size limit")
+   expanded+=blockCost
    val type=header[156].toInt().toChar()
    if(normalized==target&&(type=='0'||type==0.toChar())){
     if(found!=null)throw DebArchiveException("Duplicate tar entry: "+target)
     if(size>maxFileBytes)throw DebArchiveException("Tar entry exceeds size limit")
     val data=ByteArray(size.toInt());readFully(input,data);found=data
    }else skipFully(input,size)
-   val padding=(BLOCK-(size%BLOCK))%BLOCK;skipFully(input,padding)
+   skipFully(input,padding)
   }
   return found?:throw DebArchiveException("Missing tar entry: "+target)
  }
  private fun field(bytes:ByteArray,start:Int,length:Int):String{var end=start;while(end<start+length&&bytes[end].toInt()!=0)end++;return bytes.copyOfRange(start,end).toString(Charsets.UTF_8)}
  private fun parseOctal(bytes:ByteArray,start:Int,length:Int):Long{
+  if((bytes[start].toInt() and 0x80)!=0)throw DebArchiveException("Base-256 tar sizes are unsupported")
   val raw=bytes.copyOfRange(start,start+length).toString(Charsets.US_ASCII).trim(' ',0.toChar())
   if(raw.isEmpty())return 0
-  if(raw[0].code==128||raw[0].code==255)throw DebArchiveException("Base-256 tar sizes are unsupported")
   return raw.trimStart('0').ifEmpty{"0"}.toLongOrNull(8)?:throw DebArchiveException("Invalid tar size field")
  }
  private fun verifyChecksum(header:ByteArray){

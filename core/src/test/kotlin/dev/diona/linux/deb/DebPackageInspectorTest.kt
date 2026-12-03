@@ -2,6 +2,8 @@ package dev.diona.linux.deb
 
 import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
+import org.tukaani.xz.LZMA2Options
+import org.tukaani.xz.XZOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -26,21 +28,26 @@ class DebPackageInspectorTest {
  private fun gzip(data:ByteArray):ByteArray{
   val out=ByteArrayOutputStream();GZIPOutputStream(out).use{it.write(data)};return out.toByteArray()
  }
+ private fun xz(data:ByteArray):ByteArray{
+  val out=ByteArrayOutputStream();XZOutputStream(out,LZMA2Options()).use{it.write(data)};return out.toByteArray()
+ }
  private fun arMember(name:String,data:ByteArray):ByteArray{
-  val header=(name.padEnd(15)+"/"+"0".padEnd(12)+"0".padEnd(6)+"0".padEnd(6)+"100644".padEnd(8)+data.size.toString().padEnd(10)+96.toChar()+10.toChar()).toByteArray()
+  val header=((name+"/").padEnd(16)+"0".padEnd(12)+"0".padEnd(6)+"0".padEnd(6)+"100644".padEnd(8)+data.size.toString().padEnd(10)+96.toChar()+10.toChar()).toByteArray()
   return header+data+if(data.size%2==1)byteArrayOf(10)else byteArrayOf()
  }
- private fun deb(control:String):ByteArray{
-  val controlTar=gzip(tarFile("./control",control.toByteArray()))
+ private fun deb(control:String,compression:String="gz"):ByteArray{
+  val rawControl=tarFile("./control",control.toByteArray())
+  val controlTar=if(compression=="xz")xz(rawControl)else gzip(rawControl)
   val dataTar=gzip(tarFile("./",byteArrayOf()))
-  return "!<arch>".toByteArray()+byteArrayOf(10)+arMember("debian-binary","2.0\n".toByteArray())+arMember("control.tar.gz",controlTar)+arMember("data.tar.gz",dataTar)
+  return "!<arch>".toByteArray()+byteArrayOf(10)+arMember("debian-binary","2.0\n".toByteArray())+arMember("control.tar."+compression,controlTar)+arMember("data.tar.gz",dataTar)
  }
+ private fun sampleControl()=listOf("Package: demo-app","Version: 1:2.4-3","Architecture: arm64","Description: Demo package","Depends: libc6 (>= 2.35)","").joinToString("\n")
  @Test fun readsControlMetadataFromDeb(){
-  val control=listOf("Package: demo-app","Version: 1:2.4-3","Architecture: arm64","Description: Demo package","Depends: libc6 (>= 2.35)","").joinToString("\n")
-  val metadata=DebPackageInspector.inspect(deb(control))
+  val metadata=DebPackageInspector.inspect(deb(sampleControl()))
   assertEquals("demo-app",metadata.packageName);assertEquals("1:2.4-3",metadata.version.value)
   assertEquals("arm64",metadata.architecture);assertEquals("libc6 (>= 2.35)",metadata.depends)
  }
+ @Test fun readsXzCompressedControlArchive(){assertEquals("demo-app",DebPackageInspector.inspect(deb(sampleControl(),"xz")).packageName)}
  @Test fun rejectsUnsupportedCompression(){
   val ar="!<arch>".toByteArray()+byteArrayOf(10)+arMember("debian-binary","2.0\n".toByteArray())+arMember("control.tar.zst",byteArrayOf(1))+arMember("data.tar.zst",byteArrayOf(1))
   assertFailsWith<DebArchiveException>{DebPackageInspector.inspect(ar)}

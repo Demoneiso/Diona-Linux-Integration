@@ -2,7 +2,6 @@ package dev.diona.linux.deb
 
 import org.tukaani.xz.XZInputStream
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
 
@@ -15,7 +14,7 @@ object DebPackageInspector {
   val control=members.single{it.name.startsWith("control.tar")}
   val compressed=DebArchiveReader.readMember(bytes,control)
   val stream:InputStream=when {
-   control.name.endsWith(".xz")->XZInputStream(ByteArrayInputStream(compressed))
+   control.name.endsWith(".xz")->XZInputStream(ByteArrayInputStream(compressed),64*1024)
    control.name.endsWith(".gz")->GZIPInputStream(ByteArrayInputStream(compressed))
    control.name=="control.tar"->ByteArrayInputStream(compressed)
    else->throw DebArchiveException("Unsupported control archive compression: "+control.name)

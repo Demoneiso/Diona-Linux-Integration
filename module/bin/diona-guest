@@ -1,0 +1,77 @@
+#!/system/bin/sh
+# Execute guest commands in a private mount namespace and chroot.
+# This is not a full container: the guest shares the Android kernel and network namespace.
+set -eu
+
+STATE_DIR="/data/adb/diona-linux"
+ROOTFS="$STATE_DIR/rootfs"
+
+fail() { echo "diona-guest: $*" >&2; exit 1; }
+
+[ "$#" -gt 0 ] || fail "missing action"
+ACTION="$1"
+
+case "$ACTION" in
+  exec|apt)
+    shift
+    [ -d "$ROOTFS/etc" ] || fail "Debian rootfs is missing at $ROOTFS"
+    [ "$#" -gt 0 ] || fail "No guest command supplied"
+    if [ "$ACTION" = "apt" ]; then
+      case "$1" in apt-get|dpkg) ;; *) fail "apt mode accepts only apt-get or dpkg" ;; esac
+    fi
+    [ "$(id -u)" = "0" ] || fail "root is required"
+    command -v unshare >/dev/null 2>&1 || fail "unshare is unavailable"
+    exec unshare -m /system/bin/sh "$0" __enter "$ACTION" "$@"
+    ;;
+  __enter)
+    [ "$#" -gt 2 ] || fail "missing guest command"
+    ACTION="$2"
+    shift 2
+    [ "$(id -u)" = "0" ] || fail "root is required"
+    command -v chroot >/dev/null 2>&1 || fail "chroot is unavailable"
+    command -v mount >/dev/null 2>&1 || fail "mount is unavailable"
+    command -v umount >/dev/null 2>&1 || fail "umount is unavailable"
+    command -v readlink >/dev/null 2>&1 || fail "readlink is unavailable"
+    SELF_NS="$(readlink /proc/self/ns/mnt 2>/dev/null || true)"
+    INIT_NS="$(readlink /proc/1/ns/mnt 2>/dev/null || true)"
+    [ -n "$SELF_NS" ] && [ -n "$INIT_NS" ] && [ "$SELF_NS" != "$INIT_NS" ] || fail "refusing to mount outside a private mount namespace"
+
+    MOUNT_DEV=0
+    MOUNT_PROC=0
+    MOUNT_SYS=0
+    MOUNT_RUN=0
+    MOUNT_RESOLV=0
+    cleanup() {
+      [ "$MOUNT_RESOLV" = "1" ] && umount -l "$ROOTFS/etc/resolv.conf" 2>/dev/null || true
+      [ "$MOUNT_RUN" = "1" ] && umount -l "$ROOTFS/run" 2>/dev/null || true
+      [ "$MOUNT_SYS" = "1" ] && umount -l "$ROOTFS/sys" 2>/dev/null || true
+      [ "$MOUNT_PROC" = "1" ] && umount -l "$ROOTFS/proc" 2>/dev/null || true
+      [ "$MOUNT_DEV" = "1" ] && umount -l "$ROOTFS/dev" 2>/dev/null || true
+    }
+    trap cleanup EXIT
+    mount --make-rprivate / || fail "cannot make mount namespace private"
+    mount -o bind /dev "$ROOTFS/dev" || fail "cannot bind /dev"
+    MOUNT_DEV=1
+    mount -t proc proc "$ROOTFS/proc" || fail "cannot mount proc"
+    MOUNT_PROC=1
+    mount -t sysfs -o ro sysfs "$ROOTFS/sys" || fail "cannot mount read-only sysfs"
+    MOUNT_SYS=1
+    mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs "$ROOTFS/run" || fail "cannot mount /run"
+    MOUNT_RUN=1
+    if [ -f /etc/resolv.conf ] && [ -f "$ROOTFS/etc/resolv.conf" ]; then
+      mount -o bind /etc/resolv.conf "$ROOTFS/etc/resolv.conf" || fail "cannot provide DNS configuration"
+      MOUNT_RESOLV=1
+    fi
+    if chroot "$ROOTFS" /usr/bin/env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root TMPDIR=/tmp LANG=C.UTF-8 TERM=xterm-256color "$@"; then
+      exit 0
+    else
+      status=$?
+      exit "$status"
+    fi
+    ;;
+  *)
+    echo "Usage: diona-guest exec <command> [args...]" >&2
+    echo "       diona-guest apt <apt-get|dpkg> [args...]" >&2
+    exit 2
+    ;;
+esac

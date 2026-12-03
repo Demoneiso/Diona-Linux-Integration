@@ -48,6 +48,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate module shell scripts
+        run: |
+          set -eu
+          for script in module/*.sh module/bin/* scripts/build-module.sh; do sh -n "$script"; done
       - name: Package KernelSU module
         run: sh scripts/build-module.sh "$RUNNER_TEMP/module-artifact"
       - uses: actions/upload-artifact@v4

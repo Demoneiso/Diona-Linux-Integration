@@ -1,22 +1,22 @@
 # Architecture
-Android PackageManager cannot install or execute Debian ELF binaries. Debian packages must be managed inside an ARM64 Linux userspace. Android launcher visibility is a host-side adapter generated from installed .desktop metadata; launch requests cross a narrow IPC boundary.
+Android PackageManager cannot install or execute Debian ELF binaries. Debian packages are managed inside an ARM64 Linux userspace. Android launcher visibility is a host-side adapter generated from installed .desktop metadata; launch requests cross a narrow IPC boundary.
 
 ## Layers
-1. Metadata core: Debian control parsing, Debian version ordering, freedesktop desktop-entry discovery.
-2. Package backend: Debian-native dpkg/APT semantics. Do not ship a pretend partial dependency solver. Maintainer scripts execute only inside the guest root with a constrained environment.
-3. Runtime: Debian ARM64 rootfs in app/module-owned storage. Select PRoot or root-assisted namespaces/chroot only after probing kernel and SELinux capabilities; chroot alone is not isolation.
-4. KernelSU module: systemless module and lifecycle scripts. Persistent Linux state stays outside Android system partitions.
-5. Android host: Material 3 Expressive UI, app discovery, launch intents, logs and runtime status.
-6. Graphics: investigate Wayland/X11 display paths. True freeform windows depend on ROM/window-manager support.
-7. InstallerX: integration adapter after mapping upstream APIs. InstallerX installs Android packages; .deb files must never be passed to Android PackageInstaller.
+1. **Metadata core:** Debian control parsing, Debian version ordering, .deb ar inspection, control.tar.gz/xz metadata reading and freedesktop desktop-entry/Exec parsing.
+2. **Package backend:** Debian-native dpkg/APT semantics. Do not ship a pretend partial dependency solver. Maintainer scripts execute only inside the guest root with a constrained environment.
+3. **Runtime:** Debian ARM64 rootfs in app/module-owned storage. The current experimental runner uses chroot in a private mount namespace; it is not a full container and is not yet device-validated. A safe rootfs installer and broader isolation are still required.
+4. **KernelSU module:** systemless module and lifecycle scripts. Persistent Linux state stays outside Android system partitions.
+5. **Android host:** Material 3 Expressive UI, device capability probe and read-only Debian package metadata preview.
+6. **Graphics:** investigate Wayland/X11 display paths. True freeform windows depend on ROM/window-manager support.
+7. **InstallerX:** integration adapter after mapping upstream APIs. InstallerX installs Android packages; .deb files must never be passed to Android PackageInstaller.
 
 ## Security invariants
 - Never change global SELinux mode or modify /system, /vendor or read-only Android partitions.
-- Reject absolute archive paths and path traversal before extraction.
+- Reject absolute archive paths and path traversal before reading archive entries.
 - Run maintainer scripts only in the guest root, never as unrestricted host scripts.
 - Do not expose an unauthenticated root shell over IPC.
 - Use restrictive permissions for runtime directories and IPC endpoints.
 - Make package operations recoverable and preserve package database consistency.
 
 ## Current implementation
-The core module provides testable Debian control metadata parsing, Debian version ordering and desktop-entry parsing. Runtime execution, archive extraction, privileged operations, graphical surfaces and InstallerX integration remain unimplemented.
+The core module parses Debian control metadata, compares Debian versions, inspects ar containers and reads the `control` file from gzip/xz/uncompressed control tar archives without extracting package contents. It validates tar checksums, archive paths and decompressed size limits. The Android app can select a .deb and preview package metadata. The KernelSU module includes a read-only probe and an experimental chroot runner. Data archive extraction, package installation/removal, automatic rootfs installation, GUI forwarding, graphical surfaces and InstallerX adapter code remain unimplemented.

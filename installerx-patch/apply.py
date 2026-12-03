@@ -41,7 +41,7 @@ resolution = """    resolutionStrategy {
     }
 """
 if "org.jetbrains.kotlin:kotlin-serialization:" not in settings:
-    anchor = "pluginManagement {\\n"
+    anchor = "pluginManagement {\n"
     if anchor not in settings:
         raise SystemExit("pluginManagement block marker changed upstream")
     settings = settings.replace(anchor, anchor + resolution, 1)
@@ -54,7 +54,7 @@ if build_plugins_settings.is_file():
     mirror_line = '        maven { setUrl("https://maven.aliyun.com/repository/public/") }'
     if mirror_line not in included:
         included = included.replace(
-            "    repositories {\\n",
+            "    repositories {\n",
             "    repositories {\\n" + mirror_line + "\\n",
         )
     build_plugins_settings.write_text(included)

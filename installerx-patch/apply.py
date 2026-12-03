@@ -1,94 +1,137 @@
 #!/usr/bin/env python3
-"""Apply the Diona .deb hand-off to a checked-out InstallerX Revived tree."""
+"""Apply an idempotent Debian hand-off overlay to InstallerX Revived."""
 from pathlib import Path
 import sys
 
 root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
-manifest = root / "app/src/main/AndroidManifest.xml"
-activity = root / "app/src/main/java/com/rosan/installer/ui/activity/InstallerActivity.kt"
-if not manifest.is_file() or not activity.is_file():
+manifest_path = root / "app/src/main/AndroidManifest.xml"
+activity_path = root / "app/src/main/java/com/rosan/installer/ui/activity/InstallerActivity.kt"
+mime = "application/vnd.debian.binary-package"
+if not manifest_path.is_file() or not activity_path.is_file():
     raise SystemExit("Not an InstallerX Revived checkout: required files are missing")
+manifest, activity = manifest_path.read_text(), activity_path.read_text()
 
-m = manifest.read_text()
-a = activity.read_text()
-manifest_marker = '''        <activity
-            android:name="com.rosan.installer.ui.activity.InstallerActivity"'''
-intent_filter = '''            <intent-filter>
+marker = '            android:name="com.rosan.installer.ui.activity.InstallerActivity"'
+if mime not in manifest:
+    start = manifest.find(marker)
+    end = manifest.find("        </activity>", start)
+    if start < 0 or end < 0:
+        raise SystemExit("InstallerActivity manifest marker changed upstream")
+    filters = f'''            <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="content" android:mimeType="application/vnd.debian.binary-package" />
+                <data android:scheme="content" android:mimeType="{mime}" />
             </intent-filter>
-
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="{mime}" />
+            </intent-filter>
 '''
-if "application/vnd.debian.binary-package" not in m:
-    if manifest_marker not in m:
-        raise SystemExit("InstallerActivity manifest marker not found; upstream changed")
-    m = m.replace(manifest_marker, manifest_marker, 1)
-    # Insert into InstallerActivity immediately before its existing intent filters.
-    activity_start = m.index(manifest_marker)
-    filter_pos = m.index("            <intent-filter>", activity_start)
-    m = m[:filter_pos] + intent_filter + m[filter_pos:]
+    manifest = manifest[:end] + filters + manifest[end:]
 
-oncreate_marker = '''        super.onCreate(savedInstanceState)
+old = '''        super.onCreate(savedInstanceState)
         Timber.d("onCreate. SavedInstanceState is'''
-oncreate_replacement = '''        super.onCreate(savedInstanceState)
+new = '''        super.onCreate(savedInstanceState)
         if (forwardDebToDiona(intent)) return
         Timber.d("onCreate. SavedInstanceState is'''
-if "forwardDebToDiona(intent)" not in a:
-    if oncreate_marker not in a:
-        raise SystemExit("InstallerActivity onCreate marker not found; upstream changed")
-    a = a.replace(oncreate_marker, oncreate_replacement, 1)
+if "forwardDebToDiona(intent)" not in activity:
+    if old not in activity:
+        raise SystemExit("InstallerActivity onCreate marker changed upstream")
+    activity = activity.replace(old, new, 1)
 
-method_marker = "    private suspend fun recoverFromAndroid17SelfUpdate(): Boolean {"
-method = '''    /**
-     * Debian archives are not Android packages. Delegate before session creation,
-     * parsing, authorization, or PackageInstaller is involved.
-     */
-    private fun forwardDebToDiona(source: Intent?): Boolean {
-        val uri = source?.data ?: return false
-        val displayName = contentResolver.query(
-            uri,
-            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
-            null,
-            null,
-            null,
-        )?.use { cursor ->
-            if (cursor.moveToFirst()) cursor.getString(0) else null
-        }
-        val name = displayName ?: uri.lastPathSegment.orEmpty()
-        if (!name.endsWith(".deb", ignoreCase = true)) return false
-
-        return try {
-            val target = Intent("dev.diona.linux.action.INSTALL_DEB").apply {
-                setClassName(
-                    "dev.diona.linux.host",
-                    "dev.diona.linux.host.DebPackageActivity",
-                )
-                data = uri
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                source.clipData?.let { clipData = it }
-            }
-            startActivity(target)
-            finish()
-            true
-        } catch (error: Exception) {
-            Timber.e(error, "Unable to hand Debian package to Diona Linux")
-            android.widget.Toast.makeText(
-                this,
-                "Diona Linux is not installed or cannot open this package",
-                android.widget.Toast.LENGTH_LONG,
-            ).show()
-            finish()
-            true
-        }
+lifecycle_marker = "    private suspend fun recoverFromAndroid17SelfUpdate(): Boolean {"
+hook = '''    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (forwardDebToDiona(intent)) return
     }
 
 '''
-if "private fun forwardDebToDiona" not in a:
-    if method_marker not in a:
-        raise SystemExit("InstallerActivity insertion marker not found; upstream changed")
-    a = a.replace(method_marker, method + method_marker, 1)
+if "override fun onNewIntent(intent: Intent)" not in activity:
+    if lifecycle_marker not in activity:
+        raise SystemExit("InstallerActivity lifecycle marker changed upstream")
+    activity = activity.replace(lifecycle_marker, hook + lifecycle_marker, 1)
 
-manifest.write_text(m)
-activity.write_text(a)
-print("Diona .deb hand-off applied. APK/APKS/XAPK paths remain unchanged.")
+method = f'''    /**
+     * Delegate Debian archives before APK resolution or PackageInstaller sessions.
+     */
+    @Suppress("DEPRECATION")
+    private fun forwardDebToDiona(source: Intent?): Boolean {{
+        if (source == null) return false
+        val uri = when (source.action) {{
+            Intent.ACTION_SEND -> (source.getParcelableExtra(Intent.EXTRA_STREAM) as? android.net.Uri)
+                ?: source.data ?: source.clipData?.getItemAt(0)?.uri
+            Intent.ACTION_SEND_MULTIPLE -> {{
+                val streams = source.getParcelableArrayListExtra<android.net.Uri>(Intent.EXTRA_STREAM)
+                val candidates = streams ?: source.clipData?.let {{ clip ->
+                    (0 until clip.itemCount).mapNotNull {{ clip.getItemAt(it).uri }}
+                }}
+                if (candidates.isNullOrEmpty()) source.data else {{
+                    val debUris = candidates.filter {{ candidate ->
+                        val name = contentResolver.query(candidate,
+                            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                            null, null, null)?.use {{ cursor ->
+                                if (cursor.moveToFirst()) cursor.getString(0) else null
+                            }}
+                        name?.endsWith(".deb", ignoreCase = true) == true
+                    }}
+                    if (debUris.isEmpty()) return false
+                    if (debUris.size != 1 || candidates.size != 1) {{
+                        android.widget.Toast.makeText(this,
+                            "Diona Linux accepts one .deb at a time",
+                            android.widget.Toast.LENGTH_LONG).show()
+                        finish()
+                        return true
+                    }}
+                    debUris.single()
+                }}
+            }}
+            else -> source.data ?: source.clipData?.getItemAt(0)?.uri
+        }} ?: return false
+
+        val name = contentResolver.query(uri,
+            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+            null, null, null)?.use {{ cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }}
+        val isDeb = name?.endsWith(".deb", ignoreCase = true) == true ||
+            source.type?.substringBefore(';')?.equals("{mime}", ignoreCase = true) == true
+        if (!isDeb) return false
+        if (uri.scheme != "content") {{
+            android.widget.Toast.makeText(this,
+                "Open the .deb through a file picker to grant URI access",
+                android.widget.Toast.LENGTH_LONG).show()
+            finish()
+            return true
+        }}
+        return try {{
+            val target = Intent("dev.diona.linux.action.INSTALL_DEB").apply {{
+                setClassName("dev.diona.linux.host",
+                    "dev.diona.linux.host.DebPackageActivity")
+                data = uri
+                clipData = android.content.ClipData.newRawUri("Debian package", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }}
+            startActivity(target)
+            finish()
+            true
+        }} catch (error: Exception) {{
+            Timber.e(error, "Unable to hand Debian package to Diona Linux")
+            android.widget.Toast.makeText(this,
+                "Diona Linux is not installed or cannot open this package",
+                android.widget.Toast.LENGTH_LONG).show()
+            finish()
+            true
+        }}
+    }}
+
+'''
+if "private fun forwardDebToDiona(source: Intent?)" not in activity:
+    if lifecycle_marker not in activity:
+        raise SystemExit("InstallerActivity method marker changed upstream")
+    activity = activity.replace(lifecycle_marker, method + lifecycle_marker, 1)
+
+manifest_path.write_text(manifest)
+activity_path.write_text(activity)
+print("Diona Debian hand-off applied (VIEW, SEND, onNewIntent).")

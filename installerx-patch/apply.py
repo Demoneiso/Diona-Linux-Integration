@@ -1,15 +1,33 @@
 #!/usr/bin/env python3
-"""Apply an idempotent Debian hand-off overlay to InstallerX Revived."""
+"""Apply an idempotent Debian hand-off and resilient Maven mirror overlay."""
 from pathlib import Path
 import sys
 
 root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
 manifest_path = root / "app/src/main/AndroidManifest.xml"
 activity_path = root / "app/src/main/java/com/rosan/installer/ui/activity/InstallerActivity.kt"
+settings_path = root / "settings.gradle.kts"
 mimes = ("application/vnd.debian.binary-package", "application/x-debian-package")
-if not manifest_path.is_file() or not activity_path.is_file():
+if not manifest_path.is_file() or not activity_path.is_file() or not settings_path.is_file():
     raise SystemExit("Not an InstallerX Revived checkout: required files are missing")
-manifest, activity = manifest_path.read_text(), activity_path.read_text()
+manifest, activity, settings = manifest_path.read_text(), activity_path.read_text(), settings_path.read_text()
+
+# Maven Central can rate-limit CI runners. Keep the mirror first so plugin and
+# library transitive dependencies have a second source before the public portals.
+mirror = '        maven { setUrl("https://maven.aliyun.com/repository/public/") }'
+if mirror not in settings:
+    settings = settings.replace(
+        "    repositories {\n        // maven { setUrl(\"https://maven.aliyun.com/repository/public/\") }",
+        "    repositories {\n" + mirror + "\n        // maven { setUrl(\"https://maven.aliyun.com/repository/public/\") }",
+        1,
+    )
+    settings = settings.replace(
+        "    repositories {\n        // maven { setUrl(\"https://maven.aliyun.com/repository/public/\") }",
+        "    repositories {\n" + mirror + "\n        // maven { setUrl(\"https://maven.aliyun.com/repository/public/\") }",
+        1,
+    )
+if "maven.aliyun.com/repository/public/" not in settings:
+    raise SystemExit("Could not insert Maven mirror into settings.gradle.kts")
 
 if not all(mime in manifest for mime in mimes):
     marker = '            android:name="com.rosan.installer.ui.activity.InstallerActivity"'
@@ -139,4 +157,5 @@ if "private fun forwardDebToDiona(source: Intent?)" not in activity:
 
 manifest_path.write_text(manifest)
 activity_path.write_text(activity)
-print("Diona Debian hand-off applied (VIEW, SEND, onNewIntent).")
+settings_path.write_text(settings)
+print("Diona Debian hand-off and Maven mirror overlay applied.")

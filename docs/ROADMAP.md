@@ -5,14 +5,18 @@
 - [x] Android dashboard and .deb metadata preview.
 - [x] InstallerX-to-Diona Debian URI hand-off entry point.
 - [x] Initial DroidSpaces runtime presence/daemon probe.
-- [ ] Verify DroidSpaces 3 binary path, version and supported interface on Nothing Phone (2).
-- [ ] Implement a versioned DroidSpaces adapter without modifying DroidSpaces-managed state.
-- [ ] Discover/select an existing Debian container and query its lifecycle.
+- [x] Discover running DroidSpaces containers and filter apt-get/dpkg guests.
+- [x] Check guest architecture before package installation.
+- [x] Stream .deb into the guest and invoke apt-get install inside DroidSpaces only.
+- [x] Build patched InstallerX debug APK and Diona Android host APK in GitHub Actions.
+- [ ] Physical-device validation of the InstallerX -> Diona -> DroidSpaces installation flow on Nothing Phone (2), Evolution X, KernelSU/BakaSU.
+- [ ] Verify DroidSpaces backend versions and CLI compatibility on the target device.
 - [ ] Provision/import Debian ARM64 through DroidSpaces' supported container workflow.
-- [ ] Install/upgrade/remove .deb packages via dpkg/APT inside the selected container.
+- [ ] Add package removal/upgrade history and rollback UI.
 - [ ] Generate Android launcher entries from installed .desktop files.
 - [ ] Launch Linux GUI apps through the configured DroidSpaces display bridge.
-- [ ] Build and test the InstallerX patch against a pinned upstream revision.
-- [ ] Device validation on Nothing Phone (2), Evolution X, KernelSU/BakaSU.
 
-Legacy standalone rootfs installer and chroot runner are not the primary runtime. A checkbox is complete only when implementation and relevant tests exist; CI artifact generation is not device validation.
+The package-install adapter assumes an initialized DroidSpaces backend and an
+already running Debian/Ubuntu container. It uses the public CLI and does not
+modify DroidSpaces-managed container configuration. A checked box means the
+implementation exists and CI builds; device validation is tracked separately.

@@ -19,8 +19,8 @@ guest through the DroidSpaces CLI stdin channel. After explicit confirmation,
 apt-get install runs inside the selected guest. Maintainer scripts never run
 on the Android host, and no .deb is passed to Android PackageInstaller.
 
-Requirements: initialized DroidSpaces backend, a running Debian/Ubuntu
-container, and valid APT package indexes. The device/runtime flow still needs
+Requirements: initialized DroidSpaces CLI v7 or newer backend, a running
+Debian/Ubuntu container, and valid APT package indexes. The device/runtime flow still needs
 physical-device validation. CI builds the patched InstallerX debug APK and
 checks overlay application/idempotence; that is not a substitute for testing
 on the target phone.

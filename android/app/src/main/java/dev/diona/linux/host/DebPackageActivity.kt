@@ -70,7 +70,7 @@ class DebPackageActivity : ComponentActivity() {
                 scope.launch {
                     runCatching {
                         DroidSpacesInstaller.install(
-                            contentResolver = context.contentResolver,
+                            resolver = context.contentResolver,
                             uri = uri,
                             packageArchitecture = pkg.architecture,
                             container = container,

@@ -1,2 +1,2 @@
 rootProject.name = "DionaLinuxIntegration"
-include(":core")
+include(":core", ":android:app")

@@ -2,7 +2,9 @@ package dev.diona.linux.host
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,7 +29,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import dev.diona.linux.deb.DebPackageInspector
+import dev.diona.linux.deb.DebianPackageMetadata
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -37,7 +44,15 @@ private data class ProbeResult(val root:Boolean,val module:Boolean,val abi:Strin
 
 @Composable private fun Dashboard(){
  var result by remember{mutableStateOf<ProbeResult?>(null)};var busy by remember{mutableStateOf(false)}
+ var packageInfo by remember{mutableStateOf<DebianPackageMetadata?>(null)};var importBusy by remember{mutableStateOf(false)};var importError by remember{mutableStateOf<String?>(null)}
+ val context=LocalContext.current
  val executor=remember{Executors.newSingleThreadExecutor()};DisposableEffect(Unit){onDispose{executor.shutdownNow()}}
+ val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+  if(uri!=null){importBusy=true;importError=null;executor.execute{
+   val inspected=runCatching{val stream=context.contentResolver.openInputStream(uri)?:error("Cannot open selected file");stream.use{DebPackageInspector.inspect(readBounded(it))}}
+   android.os.Handler(android.os.Looper.getMainLooper()).post{inspected.onSuccess{packageInfo=it}.onFailure{packageInfo=null;importError=it.message?:"Failed to inspect Debian package"};importBusy=false}
+  }}
+ }
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
   Text("Diona Linux",style=MaterialTheme.typography.headlineLarge)
   Text("Linux userspace for Android · ARM64",style=MaterialTheme.typography.bodyLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -62,12 +77,35 @@ private data class ProbeResult(val root:Boolean,val module:Boolean,val abi:Strin
    Text("Free /data: "+(result?.let{if(it.freeKb>0)String.format(Locale.ROOT,"%.1f GiB",it.freeKb/1024.0/1024.0)else"unknown"}?:"unknown"))
    if(result!=null)Text(result!!.detail,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
   }}
+  Card(Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+   Text("Debian package inspection",style=MaterialTheme.typography.titleLarge)
+   Text("Read package metadata from a .deb archive. This previews the package only; it does not install it.",color=MaterialTheme.colorScheme.onSurfaceVariant)
+   Button(onClick={picker.launch(arrayOf("*/*"))},enabled=!importBusy){Text("Select .deb file")}
+   if(importBusy)CircularProgressIndicator()
+   if(importError!=null)Text(importError!!,color=MaterialTheme.colorScheme.error)
+   if(packageInfo!=null){
+    Text(packageInfo!!.packageName,style=MaterialTheme.typography.titleMedium)
+    Text("Version: "+packageInfo!!.version.value)
+    Text("Architecture: "+packageInfo!!.architecture)
+    packageInfo!!.section?.let{Text("Section: "+it)}
+    packageInfo!!.installedSizeKiB?.let{Text("Installed size: "+it+" KiB")}
+    packageInfo!!.description?.let{Text(it)}
+    packageInfo!!.depends?.let{Text("Depends: "+it)}
+    packageInfo!!.preDepends?.let{Text("Pre-Depends: "+it)}
+   }
+  }}
   Card(Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
    Text("Development build",style=MaterialTheme.typography.titleLarge)
-   Text("The current app performs a read-only root and kernel capability probe. Package installation, desktop launching, graphical sessions and the Debian runtime are not implemented yet.")
+   Text("The current app performs read-only device checks and Debian package metadata inspection. Package installation, desktop launching, graphical sessions and the Debian runtime are not implemented yet.")
   }}
   Spacer(Modifier.height(12.dp))
  }
+}
+
+private fun readBounded(input:InputStream,maxBytes:Int=256*1024*1024):ByteArray{
+ val out=ByteArrayOutputStream();val buffer=ByteArray(8192);var total=0
+ while(true){val n=input.read(buffer);if(n<0)break;if(n==0)continue;total+=n;require(total<=maxBytes){"Selected archive exceeds the 256 MiB inspection limit"};out.write(buffer,0,n)}
+ return out.toByteArray()
 }
 
 private fun probe():ProbeResult{

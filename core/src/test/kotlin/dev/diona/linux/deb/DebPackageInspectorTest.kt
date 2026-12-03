@@ -33,7 +33,7 @@ class DebPackageInspectorTest {
  private fun deb(control:String):ByteArray{
   val controlTar=gzip(tarFile("./control",control.toByteArray()))
   val dataTar=gzip(tarFile("./",byteArrayOf()))
-  return "!<arch>"+10.toChar().toString().toByteArray()+arMember("debian-binary","2.0"+10.toChar().toString().toByteArray())+arMember("control.tar.gz",controlTar)+arMember("data.tar.gz",dataTar)
+  return "!<arch>".toByteArray()+byteArrayOf(10)+arMember("debian-binary","2.0\n".toByteArray())+arMember("control.tar.gz",controlTar)+arMember("data.tar.gz",dataTar)
  }
  @Test fun readsControlMetadataFromDeb(){
   val control=listOf("Package: demo-app","Version: 1:2.4-3","Architecture: arm64","Description: Demo package","Depends: libc6 (>= 2.35)","").joinToString("\n")
@@ -42,7 +42,7 @@ class DebPackageInspectorTest {
   assertEquals("arm64",metadata.architecture);assertEquals("libc6 (>= 2.35)",metadata.depends)
  }
  @Test fun rejectsUnsupportedCompression(){
-  val ar="!<arch>"+10.toChar().toString().toByteArray()+arMember("debian-binary","2.0"+10.toChar().toString().toByteArray())+arMember("control.tar.zst",byteArrayOf(1))+arMember("data.tar.zst",byteArrayOf(1))
+  val ar="!<arch>".toByteArray()+byteArrayOf(10)+arMember("debian-binary","2.0\n".toByteArray())+arMember("control.tar.zst",byteArrayOf(1))+arMember("data.tar.zst",byteArrayOf(1))
   assertFailsWith<DebArchiveException>{DebPackageInspector.inspect(ar)}
  }
 }

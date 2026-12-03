@@ -21,7 +21,7 @@ object DroidSpacesInstaller {
     private data class CommandResult(val code: Int, val output: String)
 
     suspend fun findCompatibleContainers(): List<DistroContainer> = withContext(Dispatchers.IO) {
-        val probe = runRoot("test -x $BINARY && $BINARY --json show")
+        val probe = runRoot("test -x $BINARY")
         if (probe.code != 0) {
             throw IllegalStateException(
                 probe.output.ifBlank {
@@ -30,8 +30,26 @@ object DroidSpacesInstaller {
             )
         }
 
+        val versionProbe = runRoot("$BINARY version")
+        val versionText = versionProbe.output.trim().lineSequence().lastOrNull().orEmpty()
+        val majorVersion = Regex("^v?(\\d+)\\.").find(versionText)
+            ?.groupValues?.getOrNull(1)?.toIntOrNull()
+        if (versionProbe.code != 0 || majorVersion == null || majorVersion < 7) {
+            throw IllegalStateException(
+                "Diona requires the DroidSpaces CLI v7 or newer (including --json show and --stdin run). " +
+                    "Detected: ${versionText.ifBlank { "unknown" }}."
+            )
+        }
+
+        val containersProbe = runRoot("$BINARY --json show")
+        if (containersProbe.code != 0) {
+            throw IllegalStateException(
+                containersProbe.output.ifBlank { "DroidSpaces could not list running containers." }
+            )
+        }
+
         val running = runCatching {
-            JSONObject(probe.output).optJSONArray("running")
+            JSONObject(containersProbe.output).optJSONArray("running")
         }.getOrNull() ?: throw IllegalStateException("DroidSpaces returned invalid container data.")
 
         buildList {

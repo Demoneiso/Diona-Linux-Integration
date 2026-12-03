@@ -7,7 +7,9 @@ object ArchivePathPolicy {
   require('\u0000' !in relativePath) { "NUL in archive path" }
   require(!relativePath.startsWith('/') && !relativePath.startsWith('\\\\')) { "Absolute archive path" }
   require(!Regex("^[A-Za-z]:").containsMatchIn(relativePath)) { "Drive-qualified archive path" }
-  val parts=relativePath.split('/')
+  val clean=relativePath.trimEnd('/')
+  require(clean.isNotEmpty()) { "Empty archive path" }
+  val parts=clean.split('/')
   require(parts.none{it==".."}) { "Archive path traversal" }
   require(parts.none{it.isEmpty()}) { "Empty path component" }
   return parts.filter{it!="."}.joinToString("/").ifEmpty { "." }

@@ -9,11 +9,13 @@ activity_path = root / "app/src/main/java/com/rosan/installer/ui/activity/Instal
 settings_path = root / "settings.gradle.kts"
 versions_path = root / "gradle/libs.versions.toml"
 build_config_path = root / "build-plugins/src/main/kotlin/BuildConfig.kt"
+gradle_properties_path = root / "gradle.properties"
 mimes = ("application/vnd.debian.binary-package", "application/x-debian-package")
 if not manifest_path.is_file() or not activity_path.is_file() or not settings_path.is_file():
     raise SystemExit("Not an InstallerX Revived checkout: required files are missing")
 manifest, activity, settings = manifest_path.read_text(), activity_path.read_text(), settings_path.read_text()
 build_config = build_config_path.read_text()
+gradle_properties = gradle_properties_path.read_text()
 versions = versions_path.read_text()
 
 # Maven Central can rate-limit CI runners. Keep the mirror first so plugin and
@@ -48,11 +50,17 @@ elif central_version not in versions:
 if "const val COMPILE_SDK_MINOR = 0" in build_config:
     build_config = build_config.replace(
         "const val COMPILE_SDK_MINOR = 0",
-        "const val COMPILE_SDK_MINOR = 2",
+        "const val COMPILE_SDK_MINOR = 1",
         1,
     )
-elif "const val COMPILE_SDK_MINOR = 2" not in build_config:
+elif "const val COMPILE_SDK_MINOR = 1" not in build_config:
     raise SystemExit("Unexpected InstallerX compile SDK minor configuration")
+
+# Android 37.2 is not yet listed by the public SDK manager. Build against
+# the available 37.1 platform and let compilation verify actual API usage;
+# disable only AGP's AAR metadata gate, not Kotlin/Java/resource compilation.
+if "android.experimental.disableCompileSdkChecks=true" not in gradle_properties:
+    gradle_properties += "\\nandroid.experimental.disableCompileSdkChecks=true\\n"
 
 # The plugin marker lookup can fail on CI mirrors even when the Kotlin plugin
 # implementation is available from Maven Central. Map the marker directly to
@@ -216,5 +224,6 @@ manifest_path.write_text(manifest)
 activity_path.write_text(activity)
 versions_path.write_text(versions)
 build_config_path.write_text(build_config)
+gradle_properties_path.write_text(gradle_properties)
 settings_path.write_text(settings)
 print("Diona Debian hand-off and Maven mirror overlay applied.")

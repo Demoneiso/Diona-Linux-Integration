@@ -6,18 +6,20 @@ import sys
 root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
 manifest_path = root / "app/src/main/AndroidManifest.xml"
 activity_path = root / "app/src/main/java/com/rosan/installer/ui/activity/InstallerActivity.kt"
-mime = "application/vnd.debian.binary-package"
+mimes = ("application/vnd.debian.binary-package", "application/x-debian-package")
 if not manifest_path.is_file() or not activity_path.is_file():
     raise SystemExit("Not an InstallerX Revived checkout: required files are missing")
 manifest, activity = manifest_path.read_text(), activity_path.read_text()
 
-marker = '            android:name="com.rosan.installer.ui.activity.InstallerActivity"'
-if mime not in manifest:
+if not all(mime in manifest for mime in mimes):
+    marker = '            android:name="com.rosan.installer.ui.activity.InstallerActivity"'
     start = manifest.find(marker)
     end = manifest.find("        </activity>", start)
     if start < 0 or end < 0:
         raise SystemExit("InstallerActivity manifest marker changed upstream")
-    filters = f'''            <intent-filter>
+    filters = ""
+    for mime in mimes:
+        filters += f'''            <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" android:mimeType="{mime}" />
@@ -25,7 +27,7 @@ if mime not in manifest:
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="content" android:mimeType="{mime}" />
+                <data android:mimeType="{mime}" />
             </intent-filter>
 '''
     manifest = manifest[:end] + filters + manifest[end:]
@@ -59,6 +61,8 @@ method = f'''    /**
     @Suppress("DEPRECATION")
     private fun forwardDebToDiona(source: Intent?): Boolean {{
         if (source == null) return false
+        val debMime = source.type?.substringBefore(';')?.lowercase() in
+            setOf("application/vnd.debian.binary-package", "application/x-debian-package")
         val uri = when (source.action) {{
             Intent.ACTION_SEND -> (source.getParcelableExtra(Intent.EXTRA_STREAM) as? android.net.Uri)
                 ?: source.data ?: source.clipData?.getItemAt(0)?.uri
@@ -74,7 +78,8 @@ method = f'''    /**
                             null, null, null)?.use {{ cursor ->
                                 if (cursor.moveToFirst()) cursor.getString(0) else null
                             }}
-                        name?.endsWith(".deb", ignoreCase = true) == true
+                        name?.endsWith(".deb", ignoreCase = true) == true ||
+                            (candidates.size == 1 && debMime)
                     }}
                     if (debUris.isEmpty()) return false
                     if (debUris.size != 1 || candidates.size != 1) {{
@@ -95,8 +100,7 @@ method = f'''    /**
             null, null, null)?.use {{ cursor ->
                 if (cursor.moveToFirst()) cursor.getString(0) else null
             }}
-        val isDeb = name?.endsWith(".deb", ignoreCase = true) == true ||
-            source.type?.substringBefore(';')?.equals("{mime}", ignoreCase = true) == true
+        val isDeb = name?.endsWith(".deb", ignoreCase = true) == true || debMime
         if (!isDeb) return false
         if (uri.scheme != "content") {{
             android.widget.Toast.makeText(this,

@@ -1,5 +1,6 @@
 package dev.diona.linux.host
 
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -34,7 +35,10 @@ import androidx.compose.ui.unit.dp
 import dev.diona.linux.deb.DebPackageInspector
 import dev.diona.linux.deb.DebianPackageMetadata
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
+import java.io.OutputStream
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -45,6 +49,8 @@ private data class ProbeResult(val root:Boolean,val module:Boolean,val abi:Strin
 @Composable private fun Dashboard(){
  var result by remember{mutableStateOf<ProbeResult?>(null)};var busy by remember{mutableStateOf(false)}
  var packageInfo by remember{mutableStateOf<DebianPackageMetadata?>(null)};var importBusy by remember{mutableStateOf(false)};var importError by remember{mutableStateOf<String?>(null)}
+ var rootfsArchiveUri by remember{mutableStateOf<Uri?>(null)};var rootfsChecksumUri by remember{mutableStateOf<Uri?>(null)}
+ var rootfsBusy by remember{mutableStateOf(false)};var rootfsMessage by remember{mutableStateOf<String?>(null)};var rootfsError by remember{mutableStateOf<String?>(null)}
  val context=LocalContext.current
  val executor=remember{Executors.newSingleThreadExecutor()};DisposableEffect(Unit){onDispose{executor.shutdownNow()}}
  val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
@@ -53,13 +59,45 @@ private data class ProbeResult(val root:Boolean,val module:Boolean,val abi:Strin
    android.os.Handler(android.os.Looper.getMainLooper()).post{inspected.onSuccess{packageInfo=it}.onFailure{packageInfo=null;importError=it.message?:"Failed to inspect Debian package"};importBusy=false}
   }}
  }
+ val rootfsArchivePicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->rootfsArchiveUri=uri;rootfsError=null}
+ val rootfsChecksumPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->rootfsChecksumUri=uri;rootfsError=null}
+ fun installRootfs(){
+  val archiveUri=rootfsArchiveUri?:return
+  val checksumUri=rootfsChecksumUri?:return
+  rootfsBusy=true;rootfsError=null;rootfsMessage=null
+  executor.execute{
+   val installed=runCatching{
+    val checksumStream=context.contentResolver.openInputStream(checksumUri)?:error("Cannot open checksum file")
+    val checksumText=checksumStream.use{readBounded(it,4096).toString(Charsets.UTF_8)}
+    val sha256=checksumText.trim().split(Regex("\\s+")).firstOrNull().orEmpty()
+    require(Regex("(?i)^[0-9a-f]{64}$").matches(sha256)){"Checksum file must contain a SHA-256 hash"}
+    val archiveFile=File(context.cacheDir,"diona-debian-rootfs.tar.gz")
+    try{
+     val source=context.contentResolver.openInputStream(archiveUri)?:error("Cannot open rootfs archive")
+     source.use{input->FileOutputStream(archiveFile).use{output->copyBounded(input,output,1024L*1024*1024)}}
+     val helper="/data/adb/modules/diona_linux_integration/bin/diona-rootfs"
+     val command=helper+" install "+shellQuote(archiveFile.absolutePath)+" "+shellQuote(sha256)
+     val process=ProcessBuilder("su","-c",command).redirectErrorStream(true).start()
+     if(!process.waitFor(20,TimeUnit.MINUTES)){process.destroyForcibly();error("Rootfs installation timed out")}
+     val output=process.inputStream.bufferedReader().use{it.readText()}
+     if(process.exitValue()!=0)error(output.ifBlank{"Rootfs installer failed"})
+     output.ifBlank{"Debian ARM64 rootfs installed"}
+    }finally{archiveFile.delete()}
+   }
+   android.os.Handler(android.os.Looper.getMainLooper()).post{
+    installed.onSuccess{rootfsMessage=it;rootfsArchiveUri=null;rootfsChecksumUri=null}
+      .onFailure{rootfsError=it.message?:"Rootfs installation failed"}
+    rootfsBusy=false
+   }
+  }
+ }
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
   Text("Diona Linux",style=MaterialTheme.typography.headlineLarge)
   Text("Linux userspace for Android · ARM64",style=MaterialTheme.typography.bodyLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)
   Card(Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
    Text("Runtime status",style=MaterialTheme.typography.titleLarge)
    Text(if(result==null)"Not checked" else if(result!!.module)"KernelSU module detected" else "Module not detected",style=MaterialTheme.typography.titleMedium)
-   Text("Debian rootfs and Linux process execution are not included in this development build.",color=MaterialTheme.colorScheme.onSurfaceVariant)
+   Text("Debian rootfs and Linux process execution are experimental and have not been validated on the target device.",color=MaterialTheme.colorScheme.onSurfaceVariant)
    if(busy)CircularProgressIndicator()
    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
     Button(onClick={busy=true;executor.execute{val p=probe();android.os.Handler(android.os.Looper.getMainLooper()).post{result=p;busy=false}}},enabled=!busy){Text("Check device")}
@@ -76,6 +114,16 @@ private data class ProbeResult(val root:Boolean,val module:Boolean,val abi:Strin
    Text("Mount namespaces: "+(result?.let{if(it.mountNamespace)"available" else "unavailable"}?:"unknown"))
    Text("Free /data: "+(result?.let{if(it.freeKb>0)String.format(Locale.ROOT,"%.1f GiB",it.freeKb/1024.0/1024.0)else"unknown"}?:"unknown"))
    if(result!=null)Text(result!!.detail,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+  }}
+  Card(Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+   Text("Debian rootfs",style=MaterialTheme.typography.titleLarge)
+   Text("Select the ARM64 rootfs tarball and its .sha256 file from the GitHub Actions artifact. The app verifies the checksum through the native root helper before staging and activating the rootfs. KernelSU module installation and root access are required.",color=MaterialTheme.colorScheme.onSurfaceVariant)
+   OutlinedButton(onClick={rootfsArchivePicker.launch(arrayOf("*/*"))},enabled=!rootfsBusy){Text(if(rootfsArchiveUri==null)"Choose rootfs .tar.gz" else "Rootfs archive selected")}
+   OutlinedButton(onClick={rootfsChecksumPicker.launch(arrayOf("text/plain","*/*"))},enabled=!rootfsBusy){Text(if(rootfsChecksumUri==null)"Choose .sha256 file" else "Checksum selected")}
+   Button(onClick={installRootfs()},enabled=!rootfsBusy&&rootfsArchiveUri!=null&&rootfsChecksumUri!=null){Text("Install Debian rootfs")}
+   if(rootfsBusy)CircularProgressIndicator()
+   if(rootfsMessage!=null)Text(rootfsMessage!!,color=MaterialTheme.colorScheme.primary)
+   if(rootfsError!=null)Text(rootfsError!!,color=MaterialTheme.colorScheme.error)
   }}
   Card(Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
    Text("Debian package inspection",style=MaterialTheme.typography.titleLarge)
@@ -96,7 +144,7 @@ private data class ProbeResult(val root:Boolean,val module:Boolean,val abi:Strin
   }}
   Card(Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
    Text("Development build",style=MaterialTheme.typography.titleLarge)
-   Text("The current app performs read-only device checks and Debian package metadata inspection. Package installation, desktop launching, graphical sessions and the Debian runtime are not implemented yet.")
+   Text("Debian package installation, dependency resolution, Android launcher integration and Linux graphical windows are not implemented. The chroot runner is not a full container and shares the Android kernel and network namespace.")
   }}
   Spacer(Modifier.height(12.dp))
  }
@@ -104,9 +152,14 @@ private data class ProbeResult(val root:Boolean,val module:Boolean,val abi:Strin
 
 private fun readBounded(input:InputStream,maxBytes:Int=256*1024*1024):ByteArray{
  val out=ByteArrayOutputStream();val buffer=ByteArray(8192);var total=0
- while(true){val n=input.read(buffer);if(n<0)break;if(n==0)continue;total+=n;require(total<=maxBytes){"Selected archive exceeds the 256 MiB inspection limit"};out.write(buffer,0,n)}
+ while(true){val n=input.read(buffer);if(n<0)break;if(n==0)continue;total+=n;require(total<=maxBytes){"Selected file exceeds the inspection limit"};out.write(buffer,0,n)}
  return out.toByteArray()
 }
+private fun copyBounded(input:InputStream,output:OutputStream,maxBytes:Long){
+ val buffer=ByteArray(64*1024);var total=0L
+ while(true){val n=input.read(buffer);if(n<0)break;if(n==0)continue;total+=n;require(total<=maxBytes){"Rootfs archive exceeds the 1 GiB limit"};output.write(buffer,0,n)}
+}
+private fun shellQuote(value:String):String="'"+value.replace("'","'\\''")+"'"
 
 private fun probe():ProbeResult{
  val abi=android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty()

@@ -164,6 +164,7 @@ fn extract_rootfs(archive_path: &Path, destination: &Path) -> Result<()> {
     archive.set_preserve_permissions(true);
     archive.set_preserve_ownerships(false);
     archive.set_unpack_xattrs(false);
+    archive.set_overwrite(false);
 
     let mut total_size = 0u64;
     let mut entry_count = 0usize;
@@ -206,6 +207,7 @@ fn extract_rootfs(archive_path: &Path, destination: &Path) -> Result<()> {
             bail!("archive entry escapes destination: {}", path.display());
         }
     }
+    fs::set_permissions(destination, fs::Permissions::from_mode(0o755))?;
     Ok(())
 }
 
@@ -280,12 +282,56 @@ fn status() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+    use std::io;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use tar::{Builder, Header};
+
+    fn test_dir() -> PathBuf {
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let path = env::temp_dir().join(format!("diona-rootfs-test-{}-{stamp}", std::process::id()));
+        fs::create_dir(&path).unwrap();
+        path
+    }
+
+    fn append_file(builder: &mut Builder<GzEncoder<Vec<u8>>>, path: &str, data: &[u8], mode: u32) {
+        let mut header = Header::new_gnu();
+        header.set_size(data.len() as u64);
+        header.set_mode(mode);
+        header.set_cksum();
+        builder.append_data(&mut header, path, data).unwrap();
+    }
+
+    fn append_symlink(builder: &mut Builder<GzEncoder<Vec<u8>>>, path: &str, target: &str) {
+        let mut header = Header::new_gnu();
+        header.set_entry_type(EntryType::Symlink);
+        header.set_link_name(target).unwrap();
+        header.set_size(0);
+        header.set_mode(0o777);
+        header.set_cksum();
+        builder.append_data(&mut header, path, io::empty()).unwrap();
+    }
+
+    fn finish_archive(builder: Builder<GzEncoder<Vec<u8>>>) -> Vec<u8> {
+        builder.into_inner().unwrap().finish().unwrap()
+    }
+
+    fn aarch64_elf() -> Vec<u8> {
+        let mut bytes = vec![0u8; 64];
+        bytes[0..4].copy_from_slice(b"\x7fELF");
+        bytes[4] = 2;
+        bytes[5] = 1;
+        bytes[18..20].copy_from_slice(&183u16.to_le_bytes());
+        bytes
+    }
 
     #[test]
     fn accepts_normal_relative_paths() {
         assert!(validate_archive_path(Path::new("./usr/bin/dpkg")).is_ok());
         assert!(validate_archive_path(Path::new("etc/os-release")).is_ok());
+        assert!(validate_archive_path(Path::new(".")).is_ok());
     }
 
     #[test]
@@ -296,7 +342,40 @@ mod tests {
     }
 
     #[test]
-    fn accepts_root_directory_entry() {
-        assert!(validate_archive_path(Path::new(".")).is_ok());
+    fn extracts_and_verifies_a_minimal_arm64_debian_rootfs() {
+        let dir = test_dir();
+        let archive_path = dir.join("rootfs.tar.gz");
+        let staging = dir.join("staging");
+        fs::create_dir(&staging).unwrap();
+
+        let mut builder = Builder::new(GzEncoder::new(Vec::new(), Compression::default()));
+        append_file(&mut builder, "./etc/os-release", b"ID=debian\nPRETTY_NAME=Debian test\n", 0o644);
+        append_file(&mut builder, "./usr/bin/apt-get", b"apt-get", 0o755);
+        append_file(&mut builder, "./usr/bin/dpkg", &aarch64_elf(), 0o755);
+        append_file(&mut builder, "./usr/bin/bash", b"bash", 0o755);
+        append_symlink(&mut builder, "./bin/sh", "../usr/bin/bash");
+        fs::write(&archive_path, finish_archive(builder)).unwrap();
+
+        extract_rootfs(&archive_path, &staging).unwrap();
+        verify_rootfs(&staging).unwrap();
+        assert_eq!(fs::metadata(&staging).unwrap().permissions().mode() & 0o777, 0o755);
+
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rejects_parent_traversal_during_extraction() {
+        let dir = test_dir();
+        let archive_path = dir.join("evil.tar.gz");
+        let staging = dir.join("staging");
+        fs::create_dir(&staging).unwrap();
+
+        let mut builder = Builder::new(GzEncoder::new(Vec::new(), Compression::default()));
+        append_file(&mut builder, "../escaped-file", b"must not be written", 0o644);
+        fs::write(&archive_path, finish_archive(builder)).unwrap();
+
+        assert!(extract_rootfs(&archive_path, &staging).is_err());
+        assert!(!dir.join("escaped-file").exists());
+        fs::remove_dir_all(dir).unwrap();
     }
 }

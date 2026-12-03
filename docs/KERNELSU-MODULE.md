@@ -10,7 +10,7 @@ The module package is a ZIP with `module.prop` at its root. It is systemless and
 
 `bin/diona-rootfs install <rootfs.tar.gz> <sha256>` requires root and an exact SHA-256. It streams the gzip tar archive into a root-only staging directory, rejects unsafe paths and special filesystem nodes, applies bounded entry/expanded-size limits, verifies Debian metadata and the AArch64 ELF machine type of dpkg, then swaps the new rootfs into place with a backup/restore path. It writes only below `/data/adb/diona-linux`; it never writes to Android system partitions. The tar extraction uses the patched `tar` crate 0.4.46 and does not restore archive ownership or xattrs.
 
-The ARM64 rootfs is built by the separate GitHub Actions workflow. Download the tarball and its .sha256 file from that workflow's artifact, then pass the archive path and checksum to `diona-rootfs install`. The app does not download or install the rootfs automatically.
+The Android app provides a manual flow: select the ARM64 rootfs tarball and its .sha256 file from the GitHub Actions artifact, then approve the root request. The app copies the archive to its private cache and invokes the module helper. It does not download the rootfs or invent a checksum.
 
 ## Experimental guest runner
 

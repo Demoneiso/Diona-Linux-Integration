@@ -8,6 +8,7 @@
 - [x] Validate tar checksums, archive paths and expanded-size limits while reading control metadata.
 - [x] Freedesktop desktop-entry parser and Exec argv tokenizer without shell execution.
 - [x] Android host dashboard, device probe and .deb metadata preview.
+- [x] Android rootfs archive/checksum picker and explicit root-helper install flow.
 - [x] KernelSU systemless module skeleton, probe and private-mount-namespace chroot runner.
 - [x] ARM64 rootfs installer source with checksum verification, safe staged extraction, Debian/ELF checks and atomic activation.
 - [x] CI builds debug APK, ARM64 rootfs helper and KernelSU module ZIP.

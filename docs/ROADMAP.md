@@ -7,10 +7,11 @@
 - [x] Initial DroidSpaces runtime presence/daemon probe.
 - [x] Discover running DroidSpaces containers and filter apt-get/dpkg guests.
 - [x] Check guest architecture before package installation.
+- [x] Detect DroidSpaces CLI version and require v7+ before using its JSON/stdin interface.
 - [x] Stream .deb into the guest and invoke apt-get install inside DroidSpaces only.
 - [x] Build patched InstallerX debug APK and Diona Android host APK in GitHub Actions.
 - [ ] Physical-device validation of the InstallerX -> Diona -> DroidSpaces installation flow on Nothing Phone (2), Evolution X, KernelSU/BakaSU.
-- [ ] Verify DroidSpaces backend versions and CLI compatibility on the target device.
+- [ ] Validate the installed DroidSpaces CLI version and command behavior on the target device.
 - [ ] Provision/import Debian ARM64 through DroidSpaces' supported container workflow.
 - [ ] Add package removal/upgrade history and rollback UI.
 - [ ] Generate Android launcher entries from installed .desktop files.

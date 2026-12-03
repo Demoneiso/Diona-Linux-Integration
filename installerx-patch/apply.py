@@ -61,8 +61,9 @@ method = f'''    /**
     @Suppress("DEPRECATION")
     private fun forwardDebToDiona(source: Intent?): Boolean {{
         if (source == null) return false
-        val debMime = source.type?.substringBefore(';')?.lowercase() in
-            setOf("application/vnd.debian.binary-package", "application/x-debian-package")
+        val mimeType = source.type?.substringBefore(';')?.lowercase()
+        val debMime = mimeType == "application/vnd.debian.binary-package" ||
+            mimeType == "application/x-debian-package"
         val uri = when (source.action) {{
             Intent.ACTION_SEND -> (source.getParcelableExtra(Intent.EXTRA_STREAM) as? android.net.Uri)
                 ?: source.data ?: source.clipData?.getItemAt(0)?.uri

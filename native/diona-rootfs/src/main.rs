@@ -284,7 +284,7 @@ mod tests {
     use super::*;
     use flate2::write::GzEncoder;
     use flate2::Compression;
-    use std::io;
+    use std::io::{self, Read, Write};
     use std::os::unix::fs::PermissionsExt;
     use std::time::{SystemTime, UNIX_EPOCH};
     use tar::{Builder, Header};
@@ -316,6 +316,24 @@ mod tests {
 
     fn finish_archive(builder: Builder<GzEncoder<Vec<u8>>>) -> Vec<u8> {
         builder.into_inner().unwrap().finish().unwrap()
+    }
+
+    fn patch_first_path(compressed: Vec<u8>, new_path: &[u8]) -> Vec<u8> {
+        let mut raw = Vec::new();
+        GzDecoder::new(compressed.as_slice()).read_to_end(&mut raw).unwrap();
+        raw[..100].fill(0);
+        raw[..new_path.len()].copy_from_slice(new_path);
+        raw[148..156].fill(b' ');
+        let checksum: u64 = raw[..512]
+            .iter()
+            .enumerate()
+            .map(|(index, byte)| if (148..156).contains(&index) { 32 } else { *byte as u64 })
+            .sum();
+        let field = format!("{:06o}\0 ", checksum);
+        raw[148..156].copy_from_slice(field.as_bytes());
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&raw).unwrap();
+        encoder.finish().unwrap()
     }
 
     fn aarch64_elf() -> Vec<u8> {
@@ -371,8 +389,9 @@ mod tests {
         fs::create_dir(&staging).unwrap();
 
         let mut builder = Builder::new(GzEncoder::new(Vec::new(), Compression::default()));
-        append_file(&mut builder, "../escaped-file", b"must not be written", 0o644);
-        fs::write(&archive_path, finish_archive(builder)).unwrap();
+        append_file(&mut builder, "./safe-file", b"must not be written", 0o644);
+        let malicious = patch_first_path(finish_archive(builder), b"../escaped-file");
+        fs::write(&archive_path, malicious).unwrap();
 
         assert!(extract_rootfs(&archive_path, &staging).is_err());
         assert!(!dir.join("escaped-file").exists());

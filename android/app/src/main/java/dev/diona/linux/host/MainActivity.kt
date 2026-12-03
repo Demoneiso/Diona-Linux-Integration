@@ -44,7 +44,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class MainActivity:ComponentActivity(){override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);setContent{MaterialTheme{Surface(Modifier.fillMaxSize()){Dashboard()}}}}}
-private data class ProbeResult(val root:Boolean,val module:Boolean,val abi:String,val selinux:String,val chroot:Boolean,val mountNamespace:Boolean,val freeKb:Long,val detail:String)
+private data class ProbeResult(val root:Boolean,val module:Boolean,val abi:String,val selinux:String,val chroot:Boolean,val mountNamespace:Boolean,val droidspaces:Boolean,val droidspacesDaemon:Boolean,val droidspacesPath:String,val freeKb:Long,val detail:String)
 
 @Composable private fun Dashboard(){
  var result by remember{mutableStateOf<ProbeResult?>(null)};var busy by remember{mutableStateOf(false)}
@@ -108,6 +108,9 @@ private data class ProbeResult(val root:Boolean,val module:Boolean,val abi:Strin
    Text("Device capabilities",style=MaterialTheme.typography.titleLarge)
    Text("Root: "+(result?.let{if(it.root)"available" else "not granted"}?:"unknown"))
    Text("Module: "+(result?.let{if(it.module)"present" else "not found"}?:"unknown"))
+   Text("DroidSpaces runtime: "+(result?.let{if(it.droidspaces)"detected" else "not detected"}?:"unknown"))
+   Text("DroidSpaces daemon: "+(result?.let{if(it.droidspacesDaemon)"running" else "not detected"}?:"unknown"))
+   result?.droidspacesPath?.let{Text("Runtime path: "+it,style=MaterialTheme.typography.bodySmall)}
    Text("ABI: "+(result?.abi?:android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty()))
    Text("SELinux: "+(result?.selinux?:"unknown"))
    Text("chroot binary: "+(result?.let{if(it.chroot)"present" else "missing"}?:"unknown"))
@@ -166,9 +169,9 @@ private fun probe():ProbeResult{
  val command="if [ -x /data/adb/modules/diona_linux_integration/bin/diona-probe ]; then /data/adb/modules/diona_linux_integration/bin/diona-probe; else echo uid=0; echo module=0; echo selinux=unknown; echo chroot=0; echo mount_namespace=0; echo data_free_kb=0; fi"
  return try{
   val p=ProcessBuilder("su","-c",command).redirectErrorStream(true).start()
-  if(!p.waitFor(10,TimeUnit.SECONDS)){p.destroyForcibly();return ProbeResult(false,false,abi,"unknown",false,false,0,"Root probe timed out")}
+  if(!p.waitFor(10,TimeUnit.SECONDS)){p.destroyForcibly();return ProbeResult(false,false,abi,"unknown",false,false,false,false,"not-found",0,"Root probe timed out")}
   val output=p.inputStream.bufferedReader().use{it.readText()}.trim()
   val values=output.lines().mapNotNull{line->val at=line.indexOf('=');if(at>0)line.substring(0,at) to line.substring(at+1)else null}.toMap()
-  ProbeResult(values["uid"]=="0",values["module"]=="1",values["abi"]?:abi,values["selinux"]?:"unknown",values["chroot"]=="1",values["mount_namespace"]=="1",values["data_free_kb"]?.toLongOrNull()?:0,if(output.isBlank())"No response from su"else output)
- }catch(e:Exception){ProbeResult(false,false,abi,"unknown",false,false,0,e.javaClass.simpleName+": "+(e.message?:"probe failed"))}
+  ProbeResult(values["uid"]=="0",values["module"]=="1",values["abi"]?:abi,values["selinux"]?:"unknown",values["chroot"]=="1",values["mount_namespace"]=="1",values["droidspaces_binary"]=="1",values["droidspaces_daemon"]=="1",values["droidspaces_path"]?:"not-found",values["data_free_kb"]?.toLongOrNull()?:0,if(output.isBlank())"No response from su"else output)
+ }catch(e:Exception){ProbeResult(false,false,abi,"unknown",false,false,false,false,"not-found",0,e.javaClass.simpleName+": "+(e.message?:"probe failed"))}
 }

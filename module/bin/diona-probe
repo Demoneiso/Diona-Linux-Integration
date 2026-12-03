@@ -12,5 +12,19 @@ if command -v chroot >/dev/null 2>&1; then echo 'chroot=1'; else echo 'chroot=0'
 if command -v unshare >/dev/null 2>&1 && unshare -m /system/bin/sh -c true >/dev/null 2>&1; then echo 'mount_namespace=1'; else echo 'mount_namespace=0'; fi
 if [ -e /proc/self/ns/mnt ]; then echo 'mount_namespace_api=1'; else echo 'mount_namespace_api=0'; fi
 if [ -d /data/adb/modules/diona_linux_integration ]; then echo 'module=1'; else echo 'module=0'; fi
+# DroidSpaces is the preferred runtime. Probe known locations without invoking
+# unknown CLI syntax or mutating the existing container backend.
+DROIDSPACES_BIN=""
+for candidate in /data/local/Droidspaces/bin/droidspaces /data/adb/modules/droidspaces/bin/droidspaces /data/adb/modules/Droidspaces/bin/droidspaces /system/bin/droidspaces /vendor/bin/droidspaces; do
+  if [ -x "$candidate" ]; then DROIDSPACES_BIN="$candidate"; break; fi
+done
+if [ -n "$DROIDSPACES_BIN" ]; then
+  echo 'droidspaces_binary=1'
+  printf 'droidspaces_path=%s\\n' "$DROIDSPACES_BIN"
+else
+  echo 'droidspaces_binary=0'
+  echo 'droidspaces_path=not-found'
+fi
+if command -v pidof >/dev/null 2>&1 && pidof droidspaces >/dev/null 2>&1; then echo 'droidspaces_daemon=1'; else echo 'droidspaces_daemon=0'; fi
 FREE_KB="$(df -k /data 2>/dev/null | awk 'NR==2 {print $4}')"
 printf 'data_free_kb=%s\n' "${FREE_KB:-0}"

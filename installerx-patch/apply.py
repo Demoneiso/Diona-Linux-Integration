@@ -36,6 +36,8 @@ resolution = """    resolutionStrategy {
         eachPlugin {
             if (requested.id.id == "org.jetbrains.kotlin.plugin.serialization") {
                 useModule("org.jetbrains.kotlin:kotlin-serialization:${requested.version}")
+            } else if (requested.id.id == "com.google.devtools.ksp") {
+                useModule("com.google.devtools.ksp:symbol-processing-gradle-plugin:${requested.version}")
             }
         }
     }

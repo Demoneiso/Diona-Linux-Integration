@@ -13,9 +13,14 @@ APK processing, and handles onNewIntent for the singleInstance activity.
 One shared URI is forwarded with a temporary read grant; multi-file Debian
 shares are rejected explicitly.
 
-Diona currently inspects package metadata only. It does not install .deb files.
-No Debian archive is sent to Android PackageInstaller. Actual installation
-requires a DroidSpaces container adapter, Diona-owned staging, architecture
-checks, APT dependency resolution, user confirmation, and dpkg execution only
-inside the guest. CI validates overlay application/idempotence, not a complete
-InstallerX APK build or on-device behavior.
+Diona inspects package metadata, discovers running DroidSpaces containers
+with apt-get/dpkg, checks guest architecture and streams the .deb into the
+guest through the DroidSpaces CLI stdin channel. After explicit confirmation,
+apt-get install runs inside the selected guest. Maintainer scripts never run
+on the Android host, and no .deb is passed to Android PackageInstaller.
+
+Requirements: initialized DroidSpaces backend, a running Debian/Ubuntu
+container, and valid APT package indexes. The device/runtime flow still needs
+physical-device validation. CI builds the patched InstallerX debug APK and
+checks overlay application/idempotence; that is not a substitute for testing
+on the target phone.

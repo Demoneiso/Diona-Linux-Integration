@@ -1,0 +1,77 @@
+name: Build Diona InstallerX
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "installerx-patch/**"
+      - ".github/workflows/build-installerx.yml"
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: installerx-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build InstallerX Revived with Diona Debian hand-off
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Diona integration
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned InstallerX Revived
+        run: |
+          git init installerx
+          git -C installerx remote add origin https://github.com/wxxsfxyzm/InstallerX-Revived.git
+          git -C installerx fetch --depth 1 origin caccb787c1a4189da3f917eb990fb949305e3899
+          git -C installerx checkout --detach FETCH_HEAD
+
+      - name: Apply Diona Debian integration
+        run: python3 installerx-patch/apply.py installerx
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "25"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-36" "build-tools;37.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Diona InstallerX APK
+        working-directory: installerx
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleUnstableDebug --no-daemon --no-configuration-cache -PAPP_ID="com.diona.installerx"
+
+      - name: Prepare APK artifact
+        run: |
+          set -euo pipefail
+          APK="$(find installerx/app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
+          test -n "$APK"
+          mkdir -p dist
+          cp "$APK" dist/Diona-InstallerX-debug.apk
+          sha256sum dist/Diona-InstallerX-debug.apk | tee dist/SHA256SUMS.txt
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Diona-InstallerX-Android
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30

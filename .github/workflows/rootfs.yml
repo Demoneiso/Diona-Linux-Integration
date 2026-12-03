@@ -23,8 +23,7 @@ jobs:
         run: |
           set -euo pipefail
           tar --numeric-owner --xattrs --acls -czf "$RUNNER_TEMP/diona-debian-trixie-arm64-rootfs.tar.gz" -C "$RUNNER_TEMP/rootfs" .
-          tar -tzf "$RUNNER_TEMP/diona-debian-trixie-arm64-rootfs.tar.gz" | grep -q '^./etc/os-release$'
-          tar -tzf "$RUNNER_TEMP/diona-debian-trixie-arm64-rootfs.tar.gz" | grep -q '^./usr/bin/dpkg$'
+          tar -tzf "$RUNNER_TEMP/diona-debian-trixie-arm64-rootfs.tar.gz" | awk '$0 == "./etc/os-release" {os=1} $0 == "./usr/bin/dpkg" {dpkg=1} END {exit !(os && dpkg)}'
           sha256sum "$RUNNER_TEMP/diona-debian-trixie-arm64-rootfs.tar.gz" > "$RUNNER_TEMP/diona-debian-trixie-arm64-rootfs.tar.gz.sha256"
           du -h "$RUNNER_TEMP/diona-debian-trixie-arm64-rootfs.tar.gz"
       - uses: actions/upload-artifact@v4

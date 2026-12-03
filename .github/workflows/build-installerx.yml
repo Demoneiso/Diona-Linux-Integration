@@ -57,7 +57,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleUnstableDebug --no-daemon --no-configuration-cache -PAPP_ID="com.diona.installerx"
+          ./gradlew assembleUnstableDebug --no-daemon --no-configuration-cache --max-workers=2 -PAPP_ID="com.diona.installerx"
 
       - name: Prepare APK artifact
         run: |

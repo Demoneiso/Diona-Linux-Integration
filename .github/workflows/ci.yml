@@ -35,6 +35,7 @@ jobs:
           grep -q 'forwardDebToDiona(intent)' installerx/app/src/main/java/com/rosan/installer/ui/activity/InstallerActivity.kt
           grep -q 'override fun onNewIntent(intent: Intent)' installerx/app/src/main/java/com/rosan/installer/ui/activity/InstallerActivity.kt
           grep -q 'application/vnd.debian.binary-package' installerx/app/src/main/AndroidManifest.xml
+          grep -q 'application/x-debian-package' installerx/app/src/main/AndroidManifest.xml
   core-tests:
     runs-on: ubuntu-latest
     steps:

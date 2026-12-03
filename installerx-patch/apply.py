@@ -46,7 +46,16 @@ method = '''    /**
      */
     private fun forwardDebToDiona(source: Intent?): Boolean {
         val uri = source?.data ?: return false
-        val name = uri.lastPathSegment.orEmpty().substringBefore('?')
+        val displayName = contentResolver.query(
+            uri,
+            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+        val name = displayName ?: uri.lastPathSegment.orEmpty()
         if (!name.endsWith(".deb", ignoreCase = true)) return false
 
         return try {
@@ -64,7 +73,11 @@ method = '''    /**
             true
         } catch (error: Exception) {
             Timber.e(error, "Unable to hand Debian package to Diona Linux")
-            toast("Diona Linux is not installed or cannot open this package")
+            android.widget.Toast.makeText(
+                this,
+                "Diona Linux is not installed or cannot open this package",
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
             finish()
             true
         }

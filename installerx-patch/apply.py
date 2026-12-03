@@ -29,6 +29,36 @@ if mirror not in settings:
 if "maven.aliyun.com/repository/public/" not in settings:
     raise SystemExit("Could not insert Maven mirror into settings.gradle.kts")
 
+# The plugin marker lookup can fail on CI mirrors even when the Kotlin plugin
+# implementation is available from Maven Central. Map the marker directly to
+# JetBrains' published implementation module.
+resolution = """    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == "org.jetbrains.kotlin.plugin.serialization") {
+                useModule("org.jetbrains.kotlin:kotlin-serialization:${requested.version}")
+            }
+        }
+    }
+"""
+if "org.jetbrains.kotlin:kotlin-serialization:" not in settings:
+    anchor = "pluginManagement {\\n"
+    if anchor not in settings:
+        raise SystemExit("pluginManagement block marker changed upstream")
+    settings = settings.replace(anchor, anchor + resolution, 1)
+
+# build-plugins is an included build with independent repository declarations.
+# Add the same mirror there so convention-plugin dependencies can resolve.
+build_plugins_settings = root / "build-plugins/settings.gradle.kts"
+if build_plugins_settings.is_file():
+    included = build_plugins_settings.read_text()
+    mirror_line = '        maven { setUrl("https://maven.aliyun.com/repository/public/") }'
+    if mirror_line not in included:
+        included = included.replace(
+            "    repositories {\\n",
+            "    repositories {\\n" + mirror_line + "\\n",
+        )
+    build_plugins_settings.write_text(included)
+
 if not all(mime in manifest for mime in mimes):
     marker = '            android:name="com.rosan.installer.ui.activity.InstallerActivity"'
     start = manifest.find(marker)

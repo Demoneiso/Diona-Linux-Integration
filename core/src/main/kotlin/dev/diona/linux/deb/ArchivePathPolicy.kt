@@ -4,8 +4,8 @@ package dev.diona.linux.deb
 object ArchivePathPolicy {
  fun validate(relativePath:String):String {
   require(relativePath.isNotEmpty()) { "Empty archive path" }
-  require('\u0000' !in relativePath) { "NUL in archive path" }
-  require(!relativePath.startsWith('/') && !relativePath.startsWith('\\\\')) { "Absolute archive path" }
+  require(relativePath.indexOf(0.toChar()) < 0) { "NUL in archive path" }
+  require(!relativePath.startsWith('/') && !relativePath.startsWith('\\')) { "Absolute archive path" }
   require(!Regex("^[A-Za-z]:").containsMatchIn(relativePath)) { "Drive-qualified archive path" }
   val clean=relativePath.trimEnd('/')
   require(clean.isNotEmpty()) { "Empty archive path" }

@@ -1,0 +1,16 @@
+#!/system/bin/sh
+# Read-only capability probe. This script never changes SELinux or mounts anything.
+set -u
+if [ "$(id -u)" != "0" ]; then
+  echo "uid=$(id -u)"
+  exit 1
+fi
+printf 'uid=0\n'
+printf 'abi=%s\n' "$(getprop ro.product.cpu.abi)"
+printf 'selinux=%s\n' "$(getenforce 2>/dev/null || echo unknown)"
+if command -v chroot >/dev/null 2>&1; then echo 'chroot=1'; else echo 'chroot=0'; fi
+if command -v unshare >/dev/null 2>&1 && unshare -m /system/bin/sh -c true >/dev/null 2>&1; then echo 'mount_namespace=1'; else echo 'mount_namespace=0'; fi
+if [ -d /proc/self/ns/mnt ]; then echo 'mount_namespace_api=1'; else echo 'mount_namespace_api=0'; fi
+if [ -d /data/adb/modules/diona_linux_integration ]; then echo 'module=1'; else echo 'module=0'; fi
+FREE_KB="$(df -k /data 2>/dev/null | awk 'NR==2 {print $4}')"
+printf 'data_free_kb=%s\n' "${FREE_KB:-0}"

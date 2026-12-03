@@ -55,7 +55,7 @@ if build_plugins_settings.is_file():
     if mirror_line not in included:
         included = included.replace(
             "    repositories {\n",
-            "    repositories {\\n" + mirror_line + "\\n",
+            "    repositories {\n" + mirror_line + "\n",
         )
     build_plugins_settings.write_text(included)
 

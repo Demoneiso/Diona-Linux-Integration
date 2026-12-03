@@ -7,10 +7,12 @@ root = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
 manifest_path = root / "app/src/main/AndroidManifest.xml"
 activity_path = root / "app/src/main/java/com/rosan/installer/ui/activity/InstallerActivity.kt"
 settings_path = root / "settings.gradle.kts"
+versions_path = root / "gradle/libs.versions.toml"
 mimes = ("application/vnd.debian.binary-package", "application/x-debian-package")
 if not manifest_path.is_file() or not activity_path.is_file() or not settings_path.is_file():
     raise SystemExit("Not an InstallerX Revived checkout: required files are missing")
 manifest, activity, settings = manifest_path.read_text(), activity_path.read_text(), settings_path.read_text()
+versions = versions_path.read_text()
 
 # Maven Central can rate-limit CI runners. Keep the mirror first so plugin and
 # library transitive dependencies have a second source before the public portals.
@@ -28,6 +30,16 @@ if mirror not in settings:
     )
 if "maven.aliyun.com/repository/public/" not in settings:
     raise SystemExit("Could not insert Maven mirror into settings.gradle.kts")
+
+# The pinned InstallerX revision points at a private Miuix SNAPSHOT in GitHub
+# Packages. Use the public Maven Central release line so CI needs no personal
+# token or cross-repository package permissions.
+snapshot_version = 'miuix = "0.9.4-9d4b9c85-SNAPSHOT"'
+central_version = 'miuix = "0.9.5-beta03"'
+if snapshot_version in versions:
+    versions = versions.replace(snapshot_version, central_version, 1)
+elif central_version not in versions:
+    raise SystemExit("Unexpected Miuix version catalog entry")
 
 # The plugin marker lookup can fail on CI mirrors even when the Kotlin plugin
 # implementation is available from Maven Central. Map the marker directly to
@@ -189,5 +201,6 @@ if "private fun forwardDebToDiona(source: Intent?)" not in activity:
 
 manifest_path.write_text(manifest)
 activity_path.write_text(activity)
+versions_path.write_text(versions)
 settings_path.write_text(settings)
 print("Diona Debian hand-off and Maven mirror overlay applied.")

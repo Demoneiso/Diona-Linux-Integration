@@ -10,6 +10,31 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  installerx-overlay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Checkout pinned InstallerX Revived source
+        run: |
+          git init installerx
+          git -C installerx remote add origin https://github.com/wxxsfxyzm/InstallerX-Revived.git
+          git -C installerx fetch --depth 1 origin caccb787c1a4189da3f917eb990fb949305e3899
+          git -C installerx checkout --detach FETCH_HEAD
+      - name: Apply overlay twice and verify idempotence
+        run: |
+          python installerx-patch/apply.py installerx
+          git -C installerx diff --check
+          git -C installerx diff > "$RUNNER_TEMP/first.patch"
+          python installerx-patch/apply.py installerx
+          git -C installerx diff --check
+          git -C installerx diff > "$RUNNER_TEMP/second.patch"
+          cmp "$RUNNER_TEMP/first.patch" "$RUNNER_TEMP/second.patch"
+          grep -q 'forwardDebToDiona(intent)' installerx/app/src/main/java/com/rosan/installer/ui/activity/InstallerActivity.kt
+          grep -q 'override fun onNewIntent(intent: Intent)' installerx/app/src/main/java/com/rosan/installer/ui/activity/InstallerActivity.kt
+          grep -q 'application/vnd.debian.binary-package' installerx/app/src/main/AndroidManifest.xml
   core-tests:
     runs-on: ubuntu-latest
     steps:

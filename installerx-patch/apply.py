@@ -60,7 +60,7 @@ elif "const val COMPILE_SDK_MINOR = 1" not in build_config:
 # the available 37.1 platform and let compilation verify actual API usage;
 # disable only AGP's AAR metadata gate, not Kotlin/Java/resource compilation.
 if "android.experimental.disableCompileSdkChecks=true" not in gradle_properties:
-    gradle_properties += "\\nandroid.experimental.disableCompileSdkChecks=true\\n"
+    gradle_properties += "\nandroid.experimental.disableCompileSdkChecks=true\n"
 
 # The plugin marker lookup can fail on CI mirrors even when the Kotlin plugin
 # implementation is available from Maven Central. Map the marker directly to

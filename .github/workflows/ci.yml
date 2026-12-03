@@ -34,6 +34,8 @@ jobs:
           cmp "$RUNNER_TEMP/first.patch" "$RUNNER_TEMP/second.patch"
           grep -q 'forwardDebToDiona(intent)' installerx/app/src/main/java/com/rosan/installer/ui/activity/InstallerActivity.kt
           grep -q 'override fun onNewIntent(intent: Intent)' installerx/app/src/main/java/com/rosan/installer/ui/activity/InstallerActivity.kt
+          grep -q 'Intent.ACTION_SEND_MULTIPLE' installerx/app/src/main/java/com/rosan/installer/ui/activity/InstallerActivity.kt
+          grep -q 'FLAG_GRANT_READ_URI_PERMISSION' installerx/app/src/main/java/com/rosan/installer/ui/activity/InstallerActivity.kt
           grep -q 'application/vnd.debian.binary-package' installerx/app/src/main/AndroidManifest.xml
           grep -q 'application/x-debian-package' installerx/app/src/main/AndroidManifest.xml
   core-tests:

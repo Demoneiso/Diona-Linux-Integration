@@ -117,7 +117,19 @@ object DroidSpacesInstaller {
 
         try {
             process.outputStream.use { sink ->
-                if (input != null) input.use { source -> source.copyTo(sink, 64 * 1024) }
+                if (input != null) input.use { source ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= 256L * 1024 * 1024) {
+                            "Debian package exceeds the 256 MiB transfer limit."
+                        }
+                        sink.write(buffer, 0, count)
+                    }
+                }
             }
             val code = process.waitFor()
             reader.join()

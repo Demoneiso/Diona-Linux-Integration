@@ -15,18 +15,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '17' }
+        with:
+          distribution: temurin
+          java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :core:test --no-daemon
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: core-test-reports, path: '**/build/reports/tests/**', if-no-files-found: ignore }
+        with:
+          name: core-test-reports
+          path: '**/build/reports/tests/**'
+          if-no-files-found: ignore
   android-debug:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '17' }
+        with:
+          distribution: temurin
+          java-version: '17'
       - uses: android-actions/setup-android@v4
         with:
           packages: ''
@@ -34,7 +41,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :android:app:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
-        with: { name: diona-linux-debug-apk, path: android/app/build/outputs/apk/debug/*.apk }
+        with:
+          name: diona-linux-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
   module-zip:
     runs-on: ubuntu-latest
     steps:
@@ -42,4 +51,6 @@ jobs:
       - name: Package KernelSU module
         run: sh scripts/build-module.sh "$RUNNER_TEMP/module-artifact"
       - uses: actions/upload-artifact@v4
-        with: { name: diona-linux-kernelsu-module, path: ${{ runner.temp }}/module-artifact/*.zip }
+        with:
+          name: diona-linux-kernelsu-module
+          path: '${{ runner.temp }}/module-artifact/*.zip'

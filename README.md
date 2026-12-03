@@ -16,7 +16,7 @@ Systemless Linux userspace integration for Android, initially targeting Nothing 
 
 ## Requirements and limitations
 
-- DroidSpaces backend must already be installed and initialized.
+- DroidSpaces backend must already be installed and initialized, with CLI v7 or newer at /data/local/Droidspaces/bin/droidspaces. A kernel config option alone is not the userspace backend.
 - At least one running Debian/Ubuntu container with apt-get and dpkg is required.
 - The package architecture must match the guest architecture (or be all).
 - Dependency resolution uses the guest's existing APT sources and package indexes; Diona does not silently run apt-get update.

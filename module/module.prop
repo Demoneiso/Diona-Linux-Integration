@@ -1,6 +1,6 @@
 id=diona_linux_integration
 name=Diona Linux Integration
-version=0.1.0-dev
-versionCode=1
+version=0.2.0-dev
+versionCode=2
 author=Diona
-description=Systemless ARM64 Linux userspace integration for Android. Experimental development build.
+description=Systemless ARM64 Debian userspace integration for Android. Experimental development build.

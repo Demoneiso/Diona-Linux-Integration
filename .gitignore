@@ -1,5 +1,6 @@
 .gradle/
 **/build/
+**/target/
 .idea/
 *.iml
 local.properties
@@ -7,3 +8,4 @@ local.properties
 *.keystore
 keystore.properties
 .DS_Store
+dist/

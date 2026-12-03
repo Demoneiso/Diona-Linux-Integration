@@ -2,7 +2,7 @@
 
 Systemless Linux userspace integration for Android, initially targeting Nothing Phone (2) (A065), Evolution X 12.4 / Android 17, ARM64 and KernelSU-compatible root environments.
 
-> **Status: experimental development.** CI builds a debug Android APK and a KernelSU module ZIP. The Android app can inspect Debian package metadata from .deb files. An experimental chroot runner and a manual ARM64 Debian rootfs build workflow are included, but the rootfs is not installed automatically and device execution has not been validated. This is not yet a ready-to-use Linux desktop environment.
+> **Status: experimental development.** CI builds a debug Android APK and a KernelSU module ZIP containing an ARM64 rootfs installer and an experimental chroot runner. The app can inspect Debian package metadata from .deb files. A separate workflow builds a Debian ARM64 rootfs. Rootfs installation and guest execution have not been validated on the target phone; this is not yet a ready-to-use Linux desktop environment.
 
 ## Current functionality
 
@@ -12,19 +12,22 @@ Systemless Linux userspace integration for Android, initially targeting Nothing 
 - Parse freedesktop desktop entries and tokenize Exec arguments without invoking a shell.
 - Preview .deb package name, version, architecture, description and dependency fields in the Android app.
 - Probe root, KernelSU module, ABI, SELinux mode, chroot/unshare availability and free storage.
-- Package a systemless KernelSU module with an experimental chroot runner that requires a manually provisioned Debian rootfs and a private mount namespace.
+- Build an ARM64 Debian 13 (trixie) rootfs from the official Debian slim image.
+- Verify a rootfs archive checksum, extract it to a private staging directory, validate Debian/ARM64 markers and atomically activate it under `/data/adb/diona-linux/rootfs`.
+- Run guest commands through an experimental chroot in a private mount namespace.
 
-## Not implemented yet
+## Not implemented or not validated yet
 
-Debian package installation/removal, dependency resolution, safe data archive extraction, automatic rootfs installation, Android launcher integration, Linux GUI forwarding and InstallerX adapter code are still pending. The chroot runner is not a full container and has not been tested on the target phone.
+Debian package installation/removal, dependency resolution, safe data.tar.* extraction, Android launcher integration, Linux GUI forwarding and InstallerX adapter code are still pending. The rootfs installer and guest runner are not device-tested. The chroot is not a full container and shares the Android kernel and network namespace.
 
 ## Architecture
 
 | Component | Responsibility |
 | --- | --- |
 | `core` | Debian metadata, .deb inspection, archive path checks and desktop-entry parsing |
+| `native/diona-rootfs` | Checksum-verified ARM64 rootfs installer and transactional activation |
 | `runtime` | ARM64 Debian root filesystem and process/runtime integration |
-| `module` | KernelSU module packaging, capability probe and experimental guest runner |
+| `module` | KernelSU module packaging, capability probe, rootfs installer and guest runner |
 | `android` | Android host UI and platform integration |
 | `installerx` | Future boundary adapter; InstallerX itself remains an Android APK installer |
 
@@ -37,7 +40,7 @@ See [architecture](docs/ARCHITECTURE.md), [KernelSU module status](docs/KERNELSU
 - No writes to `/system`, `/vendor`, or other read-only Android partitions.
 - No global SELinux permissive mode.
 - Package maintainer scripts must run only inside the guest root.
-- Root operations must be explicit, bounded and logged.
+- Rootfs extraction is checksum-verified, path-checked and staged before activation.
 - The current chroot runner uses a private mount namespace but is not a full container.
 
 ## Development
@@ -45,10 +48,11 @@ See [architecture](docs/ARCHITECTURE.md), [KernelSU module status](docs/KERNELSU
 ```bash
 ./gradlew :core:test
 ./gradlew :android:app:assembleDebug
+cargo test --manifest-path native/diona-rootfs/Cargo.toml
 sh scripts/build-module.sh
 ```
 
-GitHub Actions uploads the debug APK and KernelSU module ZIP. To build a Debian ARM64 rootfs artifact, open **Actions → Build ARM64 Debian rootfs → Run workflow**. The resulting archive is a build artifact only; do not extract it into Android system partitions. A verified on-device installer is still pending.
+GitHub Actions uploads the debug APK, ARM64 rootfs helper and KernelSU module ZIP. The **Build ARM64 Debian rootfs** workflow also uploads the Debian rootfs tarball and SHA-256 file. Rootfs installation and guest execution must be treated as experimental until verified on the target phone.
 
 ## Upstream
 

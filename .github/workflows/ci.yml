@@ -44,14 +44,50 @@ jobs:
         with:
           name: diona-linux-debug-apk
           path: android/app/build/outputs/apk/debug/*.apk
-  module-zip:
+  native-helper:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'ndk;27.2.12479018'
+      - name: Configure Android NDK
+        run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - run: cargo install cargo-ndk --locked
+      - name: Test native helper on host
+        run: cargo test --manifest-path native/diona-rootfs/Cargo.toml
+      - name: Build ARM64 Android helper
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/cargo-target"
+          cargo ndk -t arm64-v8a -p 26 build --release --manifest-path native/diona-rootfs/Cargo.toml
+          cp "$CARGO_TARGET_DIR/aarch64-linux-android/release/diona-rootfs" "$RUNNER_TEMP/diona-rootfs"
+          file "$RUNNER_TEMP/diona-rootfs"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diona-rootfs-helper
+          path: '${{ runner.temp }}/diona-rootfs'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diona-rootfs-cargo-lock
+          path: native/diona-rootfs/Cargo.lock
+          if-no-files-found: error
+  module-zip:
+    needs: native-helper
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: diona-rootfs-helper
+          path: module/bin
       - name: Validate module shell scripts
         run: |
           set -eu
-          for script in module/*.sh module/bin/* scripts/build-module.sh; do sh -n "$script"; done
+          for script in module/*.sh module/bin/diona-probe module/bin/diona-guest scripts/build-module.sh; do sh -n "$script"; done
       - name: Package KernelSU module
         run: sh scripts/build-module.sh "$RUNNER_TEMP/module-artifact"
       - uses: actions/upload-artifact@v4

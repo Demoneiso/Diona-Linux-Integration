@@ -53,9 +53,9 @@ jobs:
           targets: aarch64-linux-android
       - uses: android-actions/setup-android@v4
         with:
-          packages: 'ndk;27.2.12479018'
+          packages: 'ndk;27.3.13750724'
       - name: Configure Android NDK
-        run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+        run: echo "ANDROID_NDK_HOME=$ANDROID_NDK_ROOT" >> "$GITHUB_ENV"
       - run: cargo install cargo-ndk --locked
       - name: Test native helper on host
         run: cargo test --manifest-path native/diona-rootfs/Cargo.toml
